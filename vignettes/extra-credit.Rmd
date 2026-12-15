@@ -1,0 +1,116 @@
+---
+title: "Fitting a Quadratic by Hand and by Machine"
+author: "Zihan Zhou"
+output:
+  rmarkdown::pdf_document:
+    latex_engine: xelatex
+vignette: >
+  %\VignetteIndexEntry{Fitting a Quadratic by Hand and by Machine}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+params:
+  seed: 520
+  csv: "ai-read-0520.csv"
+---
+
+## Choosing the curve
+
+I used a positive quadratic term so the curve turns upward. The linear term moves the lowest point a little to the left of zero.
+
+```{r}
+
+library(bst260quad)
+
+beta <- c(5, 0.4, 0.18)
+x <- seq(-7.5, 7, by = 0.5)
+seed <- as.integer(params$seed)
+stopifnot(length(seed) == 1L, !is.na(seed))
+sigma <- 2 + (seed %/% 100) / 100
+
+check_design(beta, x, sigma)
+seed
+sim <- simulate_quad(beta, x, sigma, seed)
+knitr::kable(sim[c("x", "y1")], digits = 1)
+```
+
+## Reading the points back
+
+```{r}
+paper <- read.csv(system.file("extdata", params$csv, package = "bst260quad", mustWork = TRUE))
+stopifnot(nrow(paper) == 30L, !anyDuplicated(paper$x),
+          setequal(paper$x, x), all(is.finite(paper$y)))
+paper <- paper[match(x, paper$x), ]
+knitr::kable(compare_datasets(sim$y1, paper$y), digits = 3)
+```
+
+## Fitting the curve
+
+```{r}
+result <- fit_quad(paper, "y", beta)
+fit <- result$fit
+knitr::kable(result$table, digits = 3)
+knitr::kable(data.frame(assigned = sigma, estimated = result$sigma), digits = 3)
+knitr::kable(curve_table(fit, -7:7), digits = 1)
+```
+
+The variance estimate comes from dividing the residual sum of squares by 27. There are 30 points and three coefficients. I used that variance with the inverse of the design matrix cross-product to get the coefficient standard errors.
+
+```{r}
+X <- model.matrix(fit)
+se_matrix <- sqrt(diag(summary(fit)$sigma^2 * solve(crossprod(X))))
+se_lm <- coef(summary(fit))[, "Std. Error"]
+knitr::kable(cbind(se_matrix, se_lm), digits = 6)
+stopifnot(isTRUE(all.equal(se_matrix, se_lm)))
+knitr::kable(cov2cor(vcov(fit)), digits = 3)
+```
+
+```{r, fig.width=6, fig.height=4}
+grid <- seq(min(x), max(x), length.out = 200)
+true_curve <- beta[1] + beta[2] * grid + beta[3] * grid^2
+plot(paper$x, paper$y, xlab = "x", ylab = "y", pch = 19)
+lines(grid, true_curve, lty = 2)
+lines(grid, predict(fit, newdata = data.frame(x = grid)), col = "blue")
+legend("topleft", c("True curve", "Fitted curve"), lty = c(2, 1),
+       col = c("black", "blue"), bty = "n")
+
+plot(fitted(fit), residuals(fit), pch = 19,
+     xlab = "Fitted value", ylab = "Residual")
+abline(h = 0, lty = 2)
+```
+
+## Rounding and repeated simulations
+
+I compared the R-generated values before and after rounding using the same errors in both fits. This isolates rounding from whatever happens when the points are drawn and read back.
+
+```{r}
+exact_fit <- lm(y ~ x + I(x^2), data = sim)
+rounded_fit <- lm(y1 ~ x + I(x^2), data = sim)
+knitr::kable(cbind(
+  exact_estimate = coef(exact_fit),
+  rounded_estimate = coef(rounded_fit),
+  exact_se = coef(summary(exact_fit))[, "Std. Error"],
+  rounded_se = coef(summary(rounded_fit))[, "Std. Error"]
+), digits = 2)
+sqrt(mean((sim$y - sim$y1)^2))
+
+set.seed(seed + 1L)
+knitr::kable(mc_check(beta, x, sigma, nrep = 1000), digits = 3)
+```
+
+The intercept changed from 4.94 to 4.93 after rounding. The other estimates and all three standard errors stayed the same to two decimal places.
+
+## Drawing
+
+The red line is the true curve and the green line is the fit to the readings. The drawing was made by hand on a tablet grid.
+
+```{r, echo=FALSE, out.width="95%"}
+knitr::include_graphics(system.file("extdata", "paper.jpg", package = "bst260quad", mustWork = TRUE), rel_path = FALSE)
+```
+
+## Reflection
+
+All three intervals covered the coefficients I started with. The estimate of the quadratic term was a little low, but 0.18 was inside its interval of about 0.116 to 0.201. I would not expect all three intervals to cover every time. The simulation checks coverage for each coefficient across many datasets, while the intervals in the first table come from just one sample.
+
+The largest source of disagreement I could measure was the combined drawing and reading step. Nineteen points differed from the one-decimal R values by more than 0.05. The biggest difference was 0.9, and the RMSE was 0.214. Rounding alone had an RMSE of 0.033. Since I only have one set of readings from the drawing, I cannot tell exactly how much of the 0.214 came from dot placement and how much came from reading it back.
+
+The intercept and quadratic term had the strongest negative correlation. The intercept sets the height at zero, while a larger quadratic coefficient raises the ends. A lower intercept can partly offset that change. The AI readings followed the main shape, but tiny dots close to the red curve were hard to distinguish. Without the R values, I would zoom in, check each column against the grid, and get a second reading for the questionable points.

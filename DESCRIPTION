@@ -1,0 +1,14 @@
+Package: bst260quad
+Title: Quadratic Regression from a Hand-Drawn Plot
+Version: 0.1.0
+Authors@R: person("Zihan", "Zhou", role = c("aut", "cre"), email = "2420717723@qq.com")
+Description: Reproduces a quadratic regression exercise using simulated data
+    and measurements read from a hand-drawn graph.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Suggests:
+    knitr,
+    rmarkdown,
+    testthat (>= 3.0.0)
+VignetteBuilder: knitr
+Config/testthat/edition: 3

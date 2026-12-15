@@ -1,0 +1,5 @@
+^extra-credit\.(Rmd|html)$
+^drawing-.*\.(png|csv)$
+^plot-points\.R$
+^fitted-curve-0520\.csv$
+^\.github$

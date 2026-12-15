@@ -1,0 +1,6 @@
+export(simulate_quad)
+export(compare_datasets)
+export(check_design)
+export(fit_quad)
+export(curve_table)
+export(mc_check)
