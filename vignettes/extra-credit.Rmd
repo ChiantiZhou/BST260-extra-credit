@@ -36,7 +36,8 @@ knitr::kable(sim[c("x", "y1")], digits = 1)
 ## Reading the points back
 
 ```{r}
-paper <- read.csv(system.file("extdata", params$csv, package = "bst260quad", mustWork = TRUE))
+paper <- read.csv(system.file("extdata", params$csv,
+                              package = "bst260quad", mustWork = TRUE))
 stopifnot(nrow(paper) == 30L, !anyDuplicated(paper$x),
           setequal(paper$x, x), all(is.finite(paper$y)))
 paper <- paper[match(x, paper$x), ]
@@ -107,10 +108,65 @@ The red line is the true curve and the green line is the fit to the readings. Th
 knitr::include_graphics(system.file("extdata", "paper.jpg", package = "bst260quad", mustWork = TRUE), rel_path = FALSE)
 ```
 
+## Bonus: Reading the dots from pixels
+
+I used R as a pixel digitizer on the final tablet drawing, which includes
+the green curve. The original AI readings came from the earlier screenshot.
+The grid and dots stayed in place. For each x, the code looks in a strip
+nine pixels wide and finds the darkest spot. It averages the row positions
+of nearby dark pixels to estimate the center of the dot. The simulated y
+values only enter the comparison after all 30 dots have been read.
+
+```{r}
+image_path <- system.file("extdata", "paper.jpg", package = "bst260quad",
+                          mustWork = TRUE)
+img <- jpeg::readJPEG(image_path)
+stopifnot(identical(dim(img)[1:2], c(1080L, 1567L)))
+gray <- (img[, , 1] + img[, , 2] + img[, , 3]) / 3
+
+# Pixel coordinates start at zero. The grid spans x = -8 to 8.
+x_grid <- seq(-7.5, 7, by = 0.5)
+centers <- 598 + (x_grid + 8) * (958 - 598) / 16
+rows <- 382:810
+read_dot <- function(center) {
+  cols <- round(center) + (-4:4)
+  strip <- gray[rows + 1, cols + 1]
+  darkest <- rows[which.min(apply(strip, 1, min))]
+  ink <- which(strip < 150 / 255, arr.ind = TRUE)
+  if (!nrow(ink)) return(NA_real_)
+  dot_rows <- rows[ink[, 1]]
+  mean(dot_rows[abs(dot_rows - darkest) <= 3])
+}
+pixel_row <- vapply(centers, read_dot, numeric(1))
+# y = 0 at row 834 and y = 20 at row 382.
+pixel <- data.frame(x = x_grid, y = round((834 - pixel_row) * 20 / 452, 1))
+saved <- read.csv(system.file("extdata", "pixel-read-0520.csv",
+                              package = "bst260quad", mustWork = TRUE))
+stopifnot(all.equal(pixel, saved), all(is.finite(pixel$y)), all(pixel$x == x))
+comparison <- rbind(
+  AI = compare_datasets(sim$y1, paper$y),
+  Pixels = compare_datasets(sim$y1, pixel$y),
+  "AI vs pixels" = compare_datasets(paper$y, pixel$y)
+)
+knitr::kable(comparison, digits = 3,
+             col.names = c("Gaps over 0.05", "Largest gap", "RMSE"))
+```
+
+The two readings agreed at 22 of 30 positions. The other eight differed
+by just 0.1. The pixel method had fewer discrepancies against the rounded
+R values (16 vs. 19), yet its RMSE was slightly higher (0.221 vs. 0.214).
+At x = -1, the pixel reading of 3.3 was farther from 2.6 than the AI
+reading of 3.2. Squaring that larger error outweighed several small gains.
+
+At x = 4, both methods read 9.5 even though the original value was 8.6.
+That gap is consistent with a misplaced dot. Agreement between two
+readings of the same drawing cannot establish that the dot was plotted
+correctly.
+
 ## Reflection
 
 All three intervals covered the coefficients I started with. The estimate of the quadratic term was a little low, but 0.18 was inside its interval of about 0.116 to 0.201. I would not expect all three intervals to cover every time. The simulation checks coverage for each coefficient across many datasets, while the intervals in the first table come from just one sample.
 
-The largest source of disagreement I could measure was the combined drawing and reading step. Nineteen points differed from the one-decimal R values by more than 0.05. The biggest difference was 0.9, and the RMSE was 0.214. Rounding alone had an RMSE of 0.033. Since I only have one set of readings from the drawing, I cannot tell exactly how much of the 0.214 came from dot placement and how much came from reading it back.
+The largest source of disagreement I could measure was the combined drawing and reading step. Nineteen points differed from the one-decimal R values by more than 0.05. The biggest difference was 0.9, and the RMSE was 0.214. Rounding alone had an RMSE of 0.033. Since both methods read the same plotted dots, I cannot tell exactly how much of the 0.214 came from dot placement and how much came from reading it back.
 
 The intercept and quadratic term had the strongest negative correlation. The intercept sets the height at zero, while a larger quadratic coefficient raises the ends. A lower intercept can partly offset that change. The AI readings followed the main shape, but tiny dots close to the red curve were hard to distinguish. Without the R values, I would zoom in, check each column against the grid, and get a second reading for the questionable points.

@@ -7,6 +7,7 @@ Description: Reproduces a quadratic regression exercise using simulated data
 License: MIT + file LICENSE
 Encoding: UTF-8
 Suggests:
+    jpeg,
     knitr,
     rmarkdown,
     testthat (>= 3.0.0)
